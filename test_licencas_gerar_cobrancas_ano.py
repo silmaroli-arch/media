@@ -134,7 +134,11 @@ if hoje.month == 12:
     checar("Em dezembro, a rota responde 200 mesmo sem meses restantes", r.status_code == 200)
     checar("Aviso de 'já estamos em dezembro' aparece", "estamos em dezembro" in r.get_data(as_text=True))
     with app.app_context():
-        checar("Nenhum LicencaPagamento foi criado pro médico A", LicencaPagamento.query.filter_by(usuario_id=medico_a_id).count() == 0)
+        # Abrir /dono/usuarios (o redirecionamento acima) já garante o item do MÊS ATUAL pelo calendário de
+        # pagamentos; o que a rota em massa não pode criar é nada ALÉM dele (não há mês restante).
+        mes_atual = date(hoje.year, hoje.month, 1)
+        checar("Nenhum LicencaPagamento além do mês atual foi criado pro médico A",
+               all(p.mes <= mes_atual for p in LicencaPagamento.query.filter_by(usuario_id=medico_a_id).all()))
     print("\nTodos os testes de test_licencas_gerar_cobrancas_ano.py passaram (caso de borda: dezembro).")
 else:
     mes_inicio = date(hoje.year, hoje.month + 1, 1)

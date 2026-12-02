@@ -678,6 +678,44 @@ def _buscar_paciente_por_cpf_plataforma(cpf):
     )
 
 
+@medico_bp.route("/pacientes/novo/print", methods=["POST"])
+@login_required
+@staff_required
+@permissao_required("perm_pacientes")
+def pacientes_novo_print():
+    """Lê um print da tela de outro sistema e devolve os dados do paciente
+    para PREENCHER o cadastro (nada é gravado aqui; a imagem não é guardada).
+    Ver app.ia_print_paciente."""
+    from app.ia_print_paciente import MAX_BYTES, ler_pacientes_do_print, tipo_da_imagem
+
+    arquivo = request.files.get("imagem")
+    conteudo = arquivo.stream.read(MAX_BYTES + 1) if arquivo else b""
+    if not conteudo:
+        return jsonify({"ok": False, "erro": "Nenhuma imagem recebida."}), 400
+    if len(conteudo) > MAX_BYTES:
+        return jsonify({"ok": False, "erro": "Imagem grande demais (máximo 6 MB)."}), 400
+    mime = tipo_da_imagem(conteudo)
+    if not mime:
+        return jsonify({"ok": False, "erro": "Use uma imagem PNG, JPEG ou WebP."}), 400
+
+    resultado, usos = ler_pacientes_do_print(conteudo, mime)
+    for uso in usos:
+        registrar_chamada_ia("print_paciente", uso["provedor"], uso["modelo"], uso["entrada"], uso["saida"],
+                             resultado["ok"], usuario_id=current_user.id)
+    db.session.commit()
+    if not resultado["ok"]:
+        return jsonify({"ok": False, "erro": resultado["erro"]}), 502
+    pacientes = resultado["pacientes"]
+    if not pacientes:
+        return jsonify({"ok": False, "erro": "Não encontrei dados de paciente nesse print." + (
+            f" ({resultado['observacao']})" if resultado["observacao"] else "")})
+    paciente = pacientes[0]
+    if len(pacientes) > 1:
+        paciente["avisos"].insert(0, f"O print tem {len(pacientes)} pacientes; preenchi o primeiro ({paciente['nome']}). "
+                                     "Envie um print por paciente.")
+    return jsonify({"ok": True, "paciente": paciente})
+
+
 @medico_bp.route("/pacientes/novo", methods=["GET", "POST"])
 @login_required
 @staff_required
