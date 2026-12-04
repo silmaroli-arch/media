@@ -33,6 +33,7 @@
 </div>
 {% endif %}
 
+{% if not paciente %}{% set print_form = "#form-paciente" %}{% include "medico/_preencher_por_print.html" %}{% endif %}
 <div class="card p-4">
   <form method="post" id="form-paciente">
     {# O paciente é cadastrado na EMPRESA - não se escolhe filial aqui

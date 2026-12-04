@@ -105,6 +105,7 @@
         <div class="alert alert-{{ categoria }} py-2 small">{{ msg }}</div>
         {% endfor %}
         {% endif %}
+        {% set print_form = "#formNovoPaciente" %}{% include "medico/_preencher_por_print.html" %}
         <label class="form-label" for="novo_cpf">CPF</label>
         <div class="input-group">
           <input type="text" inputmode="numeric" name="cpf" id="novo_cpf" class="form-control" placeholder="000.000.000-00"

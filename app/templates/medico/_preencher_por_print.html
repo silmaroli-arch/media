@@ -1,0 +1,59 @@
+{# "Preencher por print" (2026-12-02, ver app/ia_print_paciente.py): a secretária cola (Ctrl+V) ou escolhe o print da
+   tela de outro sistema; a IA lê e o cadastro é preenchido PARA CONFERÊNCIA. Uso:
+   {% set print_form = "#idDoForm" %}{% include "medico/_preencher_por_print.html" %} #}
+<div class="border rounded p-2 mb-3 bg-body-tertiary" id="printPaciente" data-form="{{ print_form }}" data-url="{{ url_for('medico.pacientes_novo_print') }}">
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <button type="button" class="btn btn-sm btn-outline-primary" id="printEscolher"><i class="bi bi-image"></i> Preencher por print</button>
+    <input type="file" id="printArquivo" accept="image/png,image/jpeg,image/webp" class="d-none">
+    <span class="small text-muted">Cole o print aqui (Ctrl+V) ou escolha a imagem da tela do outro sistema.</span>
+  </div>
+  <div class="small mt-2 d-none" id="printStatus"></div>
+</div>
+<script>
+(function () {
+  var raiz = document.getElementById('printPaciente');
+  var status = document.getElementById('printStatus');
+  var arquivo = document.getElementById('printArquivo');
+  var ocupado = false;
+  function msg(html, classe) { status.className = 'small mt-2 ' + classe; status.innerHTML = html; }
+  function escapar(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  function preencher(p) {
+    var form = document.querySelector(raiz.dataset.form);  // buscado agora: na página, o formulário vem depois deste bloco
+    if (!form) { return; }
+    ['nome', 'telefone', 'data_nascimento', 'cpf'].forEach(function (n) {
+      var campo = form.querySelector('[name=' + n + ']');
+      if (campo && p[n]) { campo.value = p[n]; campo.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+    // No cadastro em janela, o CPF vem primeiro: roda a verificação (CPF já cadastrado, etc.).
+    var continuar = document.getElementById('novo_continuar');
+    if (continuar) { continuar.click(); }
+  }
+  function enviar(imagem) {
+    if (ocupado) { return; }
+    ocupado = true;
+    msg('<span class="spinner-border spinner-border-sm"></span> Lendo o print...', 'text-muted');
+    var dados = new FormData(); dados.append('imagem', imagem, imagem.name || 'print.png');
+    fetch(raiz.dataset.url, { method: 'POST', body: dados, credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, erro: 'Resposta inesperada do servidor.' }; }); })
+      .then(function (d) {
+        if (!d.ok) { msg(escapar(d.erro || 'Não foi possível ler o print.'), 'text-danger'); return; }
+        preencher(d.paciente);
+        var avisos = d.paciente.avisos || [];
+        msg('<strong>Dados preenchidos a partir do print. Confira antes de salvar.</strong>' + (avisos.length
+          ? '<ul class="mb-0 text-warning-emphasis">' + avisos.map(function (a) { return '<li>' + escapar(a) + '</li>'; }).join('') + '</ul>' : ''),
+          avisos.length ? 'text-body' : 'text-success');
+      })
+      .catch(function () { msg('Não foi possível ler o print agora. Tente de novo ou preencha à mão.', 'text-danger'); })
+      .then(function () { ocupado = false; arquivo.value = ''; });
+  }
+  document.getElementById('printEscolher').addEventListener('click', function () { arquivo.click(); });
+  arquivo.addEventListener('change', function () { if (arquivo.files[0]) { enviar(arquivo.files[0]); } });
+  document.addEventListener('paste', function (e) {
+    if (raiz.offsetParent === null) { return; }  // janela fechada
+    var itens = (e.clipboardData && e.clipboardData.items) || [];
+    for (var i = 0; i < itens.length; i++) {
+      if (itens[i].type.indexOf('image/') === 0) { e.preventDefault(); enviar(itens[i].getAsFile()); return; }
+    }
+  });
+})();
+</script>

@@ -159,6 +159,7 @@ PONTOS = {
     "pdf_1": ("Importar PDF - 1ª tentativa", "Lê o PDF do preparo e preenche o modelo (a 1ª recebe o PDF inteiro)", False),
     "pdf_2": ("Importar PDF - 2ª tentativa", "Usada se a 1ª falhar", False),
     "pdf_3": ("Importar PDF - 3ª tentativa", "Usada se a 2ª também falhar", False),
+    "print_paciente": ("Preencher paciente por print", "Lê o print da tela de outro sistema e preenche o cadastro do paciente (precisa ler imagem)", False),
     "malu": ("Malu (ajuda do app)", "Assistente de ajuda da equipe", False),
     "aprendizado": ("Base de aprendizado", "Generaliza a resposta do médico para a base compartilhada", False),
     "busca": ("Busca na internet", "Pesquisa nomes que a IA não reconhece (só modelos Claude, usa a busca da Anthropic)", True),
@@ -169,7 +170,7 @@ PONTOS = {
 GRUPOS_PONTOS = [
     ("Respostas ao paciente (WhatsApp e link)", ["resposta_1", "resposta_2", "resposta_reserva", "validador", "divergencia", "sintese"]),
     ("Importação do PDF do preparo", ["pdf_1", "pdf_2", "pdf_3"]),
-    ("Ajuda e aprendizado", ["malu", "aprendizado"]),
+    ("Ajuda e aprendizado", ["malu", "aprendizado", "print_paciente"]),
     ("Pesquisa na internet", ["busca"]),
 ]
 
@@ -233,6 +234,7 @@ def modelo_padrao_do_ponto(ponto, config=None):
         "pdf_1": lambda: modelo("gemini"),
         "pdf_2": lambda: modelo("openai"),
         "pdf_3": lambda: modelo("claude"),
+        "print_paciente": lambda: modelo("gemini"),
         "malu": lambda: do_provedor(malu),
         "aprendizado": lambda: modelo("claude"),
         "busca": lambda: modelo("claude"),
