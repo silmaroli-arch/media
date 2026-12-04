@@ -106,6 +106,7 @@
         <div class="alert alert-{{ categoria }} py-2 small">{{ msg }}</div>
         {% endfor %}
         {% endif %}
+        {% include "medico/_agenda_por_print.html" %}
         <div class="mb-3">
           <label class="form-label" for="agendar_paciente">Paciente</label>
           <select name="paciente_id" id="agendar_paciente" class="form-select" required>

@@ -2741,6 +2741,52 @@ def _mensagem_conflito(conflito, inicio, duracao_minutos):
     return " ".join(partes)
 
 
+@medico_bp.route("/agenda/novo/print", methods=["POST"])
+@login_required
+@staff_required
+def agenda_novo_print():
+    """Lê um print da agenda de outro sistema e devolve os agendamentos lidos,
+    já casados com os pacientes/exames/médicos do MedIA, para PREENCHER a janela
+    "Agendar exame" (nada é gravado; a imagem não é guardada). Ver app.ia_print_agenda."""
+    from app.ia_print_agenda import PROMPT, SISTEMA, casar_agendamento
+    from app.ia_print_paciente import MAX_BYTES, ler_json_do_print, tipo_da_imagem
+
+    arquivo = request.files.get("imagem")
+    conteudo = arquivo.stream.read(MAX_BYTES + 1) if arquivo else b""
+    if not conteudo:
+        return jsonify({"ok": False, "erro": "Nenhuma imagem recebida."}), 400
+    if len(conteudo) > MAX_BYTES:
+        return jsonify({"ok": False, "erro": "Imagem grande demais (máximo 6 MB)."}), 400
+    mime = tipo_da_imagem(conteudo)
+    if not mime:
+        return jsonify({"ok": False, "erro": "Use uma imagem PNG, JPEG ou WebP."}), 400
+
+    resultado, usos = ler_json_do_print(conteudo, mime, PROMPT, SISTEMA, chave="agendamentos", normalizar=lambda b: b, ponto="print_agenda")
+    for uso in usos:
+        registrar_chamada_ia("print_agenda", uso["provedor"], uso["modelo"], uso["entrada"], uso["saida"],
+                             resultado["ok"], usuario_id=current_user.id)
+    db.session.commit()
+    if not resultado["ok"]:
+        return jsonify({"ok": False, "erro": resultado["erro"]}), 502
+    lidos = resultado["itens"]
+    if not lidos:
+        return jsonify({"ok": False, "erro": "Não encontrei agendamentos nesse print." + (
+            f" ({resultado['observacao']})" if resultado["observacao"] else "")})
+
+    # Mesmo escopo da janela "Agendar exame" (medico_agenda_pessoal).
+    filial = clinica_atual()
+    pacientes = Paciente.query.filter(_filtro_pacientes_da_empresa()).all()
+    exames_query = Exame.query.filter(_filtro_exame_por_filial(filial), Exame.associado.is_(True))
+    if eh_medico():
+        exames_query = exames_query.filter(
+            or_(Exame.medico_id == current_user.id, Exame.medicos_extra.any(id=current_user.id))
+        )
+    exames = exames_query.all()
+    medicos = [] if eh_medico() else _medicos_do_escopo_atual(filial)
+    agendamentos = [casar_agendamento(b, pacientes, exames, medicos) for b in lidos[:30]]
+    return jsonify({"ok": True, "agendamentos": agendamentos})
+
+
 @medico_bp.route("/agenda/novo", methods=["GET", "POST"])
 @login_required
 @staff_required

@@ -1,0 +1,70 @@
+{# "Preencher por print" da agenda (2026-12-04, ver app/ia_print_agenda.py): a secretária cola (Ctrl+V) ou escolhe o print
+   da agenda do outro sistema; a IA lê e a janela "Agendar exame" é preenchida PARA CONFERÊNCIA (nada é salvo). #}
+<div class="border rounded p-2 mb-3 bg-body-tertiary" id="printAgenda" data-url="{{ url_for('medico.agenda_novo_print') }}">
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <button type="button" class="btn btn-sm btn-outline-primary" id="printAgendaEscolher"><i class="bi bi-image"></i> Preencher por print</button>
+    <input type="file" id="printAgendaArquivo" accept="image/png,image/jpeg,image/webp" class="d-none">
+    <span class="small text-muted">Cole (Ctrl+V) ou escolha o print da agenda do outro sistema.</span>
+  </div>
+  <div class="small mt-2 d-none" id="printAgendaStatus"></div>
+</div>
+<script>
+(function () {
+  var raiz = document.getElementById('printAgenda');
+  var status = document.getElementById('printAgendaStatus');
+  var arquivo = document.getElementById('printAgendaArquivo');
+  var ocupado = false, lidos = [];
+  function msg(html, classe) { status.className = 'small mt-2 ' + classe; status.innerHTML = html; }
+  function escapar(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function colocar(id, valor) {
+    var campo = document.getElementById(id);
+    if (!campo) { return; }
+    campo.value = valor || '';
+    if (valor && campo.value !== String(valor)) { campo.value = ''; }  // opção inexistente: deixa em branco
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function usar(a) {
+    colocar('agendar_paciente', a.paciente_id);
+    colocar('agendar_exame', a.exame_id);    // a troca do exame filtra os médicos
+    colocar('agendar_medico', a.medico_id);
+    colocar('agendar_data', a.data_hora);
+    var avisos = a.avisos || [];
+    msg('<strong>Preenchido a partir do print. Confira antes de agendar.</strong>' + (avisos.length
+      ? '<ul class="mb-0 text-warning-emphasis">' + avisos.map(function (x) { return '<li>' + escapar(x) + '</li>'; }).join('') + '</ul>' : ''),
+      avisos.length ? 'text-body' : 'text-success');
+  }
+  function escolher() {
+    var linhas = lidos.map(function (a, i) {
+      return '<button type="button" class="list-group-item list-group-item-action py-1 small" data-i="' + i + '">' + escapar(a.resumo || ('Agendamento ' + (i + 1))) + '</button>';
+    }).join('');
+    msg('<strong>O print tem ' + lidos.length + ' agendamentos. Escolha qual preencher:</strong><div class="list-group mt-1" style="max-height:200px;overflow:auto">' + linhas + '</div>', 'text-body');
+    status.querySelectorAll('button[data-i]').forEach(function (b) {
+      b.addEventListener('click', function () { usar(lidos[+b.dataset.i]); });
+    });
+  }
+  function enviar(imagem) {
+    if (ocupado) { return; }
+    ocupado = true;
+    msg('<span class="spinner-border spinner-border-sm"></span> Lendo o print...', 'text-muted');
+    var dados = new FormData(); dados.append('imagem', imagem, imagem.name || 'print.png');
+    fetch(raiz.dataset.url, { method: 'POST', body: dados, credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, erro: 'Resposta inesperada do servidor.' }; }); })
+      .then(function (d) {
+        if (!d.ok) { msg(escapar(d.erro || 'Não foi possível ler o print.'), 'text-danger'); return; }
+        lidos = d.agendamentos;
+        if (lidos.length === 1) { usar(lidos[0]); } else { escolher(); }
+      })
+      .catch(function () { msg('Não foi possível ler o print agora. Tente de novo ou preencha à mão.', 'text-danger'); })
+      .then(function () { ocupado = false; arquivo.value = ''; });
+  }
+  document.getElementById('printAgendaEscolher').addEventListener('click', function () { arquivo.click(); });
+  arquivo.addEventListener('change', function () { if (arquivo.files[0]) { enviar(arquivo.files[0]); } });
+  document.addEventListener('paste', function (e) {
+    if (raiz.offsetParent === null) { return; }  // janela fechada
+    var itens = (e.clipboardData && e.clipboardData.items) || [];
+    for (var i = 0; i < itens.length; i++) {
+      if (itens[i].type.indexOf('image/') === 0) { e.preventDefault(); enviar(itens[i].getAsFile()); return; }
+    }
+  });
+})();
+</script>
