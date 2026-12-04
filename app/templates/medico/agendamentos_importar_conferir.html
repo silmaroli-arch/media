@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Conferir importação de agendamentos{% endblock %}
+{% block conteudo %}
+<h3>Conferir importação de agendamentos</h3>
+{% if mensagem %}<div class="alert alert-info py-2">{{ mensagem }}</div>{% endif %}
+<p class="text-muted mb-2">
+  {% if origem == "print" %}A IA leu o print; <strong>confira cada linha com a imagem original</strong> (o que não estava legível ficou em branco).
+  {% elif origem == "correcao" %}Corrija os dados abaixo e confirme de novo.
+  {% else %}Dados lidos da planilha.{% endif %}
+  {{ validos }} de {{ itens|length }} linha(s) estão prontas. O paciente e o exame precisam existir no MedIA com o mesmo nome. <strong>Nada foi gravado ainda.</strong>
+</p>
+<datalist id="lista_exames">{% for e in exames %}<option value="{{ e.nome }}">{% endfor %}</datalist>
+<form method="post" action="{{ url_for('medico.agendamentos_importar_confirmar') }}">
+  <div class="table-responsive">
+  <table class="table table-sm align-middle">
+    <thead><tr><th></th><th>Paciente (nome ou CPF)</th><th>Exame</th>{% if medicos %}<th>Médico</th>{% endif %}<th>Data</th><th>Hora</th><th>Situação</th></tr></thead>
+    <tbody>
+      {% for i in itens %}
+      {% set k = loop.index0 %}
+      <tr class="{{ 'table-warning' if i.problema }}">
+        <td><input type="checkbox" class="form-check-input" name="marcar" value="{{ k }}" {% if not i.problema %}checked{% endif %} aria-label="Importar"></td>
+        <td style="min-width:12rem"><input class="form-control form-control-sm" name="paciente_{{ k }}" value="{{ i.paciente }}">
+          <input type="hidden" name="cpf_{{ k }}" value="{{ i.cpf }}"><input type="hidden" name="observacoes_{{ k }}" value="{{ i.observacoes }}"></td>
+        <td style="min-width:11rem"><input class="form-control form-control-sm" name="exame_{{ k }}" value="{{ i.exame }}" list="lista_exames"></td>
+        {% if medicos %}<td style="min-width:10rem"><select class="form-select form-select-sm" name="medico_{{ k }}">
+          <option value="">-</option>
+          {% for m in medicos %}<option value="{{ m.id }}" {% if i.medico_id == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+        </select></td>{% endif %}
+        <td><input class="form-control form-control-sm" name="data_{{ k }}" value="{{ i.data }}" placeholder="DD/MM/AAAA" style="min-width:7.5rem"></td>
+        <td><input class="form-control form-control-sm" name="hora_{{ k }}" value="{{ i.hora }}" placeholder="HH:MM" style="min-width:5rem"></td>
+        <td>{% if i.problema %}<span class="text-danger small">{{ i.problema }}</span>
+          {% else %}<span class="text-success small">Pronto</span>{% if i.aviso %}<div class="text-warning-emphasis small">{{ i.aviso }}</div>{% endif %}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="small text-muted">Linhas com problema vêm desmarcadas. Corrija e marque para tentar de novo, ou deixe de fora. O paciente NÃO recebe o aviso de agendamento pelo WhatsApp nos agendamentos importados.</p>
+  <div class="d-flex gap-2">
+    <button class="btn btn-primary">Importar os marcados</button>
+    <a href="{{ url_for('medico.medico_agenda_pessoal') }}" class="btn btn-link">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

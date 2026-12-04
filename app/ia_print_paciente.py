@@ -124,22 +124,24 @@ def _clientes():
     return {CLAUDE: _cliente_claude, CHATGPT: _cliente_openai, GEMINI: _cliente_gemini}
 
 
-def _chamar_com_imagem(cliente, nome_modelo, imagem, mime):
+def _chamar_com_imagem(cliente, nome_modelo, imagem, mime, prompt=None, sistema=None):
+    prompt = prompt or PROMPT
+    sistema = sistema or SISTEMA
     provedor = provedor_do_modelo(nome_modelo)
     dados = base64.b64encode(imagem).decode()
     if provedor == CLAUDE:
         conteudo = [{"type": "image", "source": {"type": "base64", "media_type": mime, "data": dados}},
-                    {"type": "text", "text": PROMPT}]
-        return chamar_texto(cliente, nome_modelo, SISTEMA, [{"role": "user", "content": conteudo}], 1500)
+                    {"type": "text", "text": prompt}]
+        return chamar_texto(cliente, nome_modelo, sistema, [{"role": "user", "content": conteudo}], 1500)
     if provedor == CHATGPT:
         conteudo = [{"type": "image_url", "image_url": {"url": f"data:{mime};base64,{dados}"}},
-                    {"type": "text", "text": PROMPT}]
-        return chamar_texto(cliente, nome_modelo, SISTEMA, [{"role": "user", "content": conteudo}], 1500)
+                    {"type": "text", "text": prompt}]
+        return chamar_texto(cliente, nome_modelo, sistema, [{"role": "user", "content": conteudo}], 1500)
     from google.genai import types as genai_types
 
     r = cliente.models.generate_content(
-        model=nome_modelo, contents=[genai_types.Part.from_bytes(data=imagem, mime_type=mime), PROMPT],
-        config=genai_types.GenerateContentConfig(system_instruction=SISTEMA, max_output_tokens=4096),
+        model=nome_modelo, contents=[genai_types.Part.from_bytes(data=imagem, mime_type=mime), prompt],
+        config=genai_types.GenerateContentConfig(system_instruction=sistema, max_output_tokens=4096),
     )
     uso = getattr(r, "usage_metadata", None)
     return SimpleNamespace(texto=(getattr(r, "text", None) or "").strip(), modelo=getattr(r, "model_version", None) or nome_modelo,
@@ -147,10 +149,10 @@ def _chamar_com_imagem(cliente, nome_modelo, imagem, mime):
                            provedor=provedor)
 
 
-def _modelos_a_tentar():
+def _modelos_a_tentar(ponto="print_paciente"):
     """O modelo escolhido para o ponto e, depois, os outros provedores."""
     tentativas, vistos = [], set()
-    for nome in [modelo_do_ponto("print_paciente"), modelo_padrao_do_ponto("pdf_1"), modelo_padrao_do_ponto("pdf_2"),
+    for nome in [modelo_do_ponto(ponto), modelo_padrao_do_ponto("pdf_1"), modelo_padrao_do_ponto("pdf_2"),
                  modelo_padrao_do_ponto("pdf_3")]:
         provedor = provedor_do_modelo(nome)
         if provedor and provedor not in vistos:
@@ -159,29 +161,37 @@ def _modelos_a_tentar():
     return tentativas
 
 
-def ler_pacientes_do_print(imagem, mime):
-    """Devolve (resultado, usos). `resultado`: {"ok", "pacientes": [...], "observacao", "erro"}.
+def ler_json_do_print(imagem, mime, prompt=None, sistema=None, chave="pacientes", normalizar=normalizar_paciente, ponto="print_paciente"):
+    """Lê o print com a IA e devolve (resultado, usos). `chave` é a lista no JSON
+    da resposta e `normalizar` trata cada item. `resultado`: {"ok", "itens", "observacao", "erro"}.
     `usos`: uma entrada por chamada que chegou à API (para registrar o custo)."""
     clientes = _clientes()
     usos, ultimo_erro = [], "Nenhuma IA com leitura de imagem está configurada."
-    for nome_modelo in _modelos_a_tentar():
+    for nome_modelo in _modelos_a_tentar(ponto):
         provedor = provedor_do_modelo(nome_modelo)
         cliente = clientes[provedor]()
         if cliente is None:
             continue
         try:
-            r = _chamar_com_imagem(cliente, nome_modelo, imagem, mime)
+            r = _chamar_com_imagem(cliente, nome_modelo, imagem, mime, prompt, sistema)
         except Exception:
-            logger.exception("Falha ao ler o print do paciente com %s", nome_modelo)
+            logger.exception("Falha ao ler o print com %s", nome_modelo)
             ultimo_erro = "A IA não conseguiu ler o print agora. Tente de novo ou preencha à mão."
             continue
         usos.append({"provedor": provedor, "modelo": r.modelo, "entrada": r.entrada, "saida": r.saida})
         try:
             dados = _extrair_json(r.texto)
-            lista = [normalizar_paciente(p) for p in (dados.get("pacientes") or []) if isinstance(p, dict)]
+            lista = [normalizar(p) for p in (dados.get(chave) or []) if isinstance(p, dict)]
         except Exception:
             logger.warning("Resposta da IA sem JSON válido (%s)", nome_modelo)
             ultimo_erro = "A IA devolveu uma resposta que não deu para entender. Tente de novo."
             continue
-        return {"ok": True, "pacientes": lista, "observacao": str(dados.get("observacao") or "")[:300], "erro": None}, usos
-    return {"ok": False, "pacientes": [], "observacao": "", "erro": ultimo_erro}, usos
+        return {"ok": True, "itens": lista, "observacao": str(dados.get("observacao") or "")[:300], "erro": None}, usos
+    return {"ok": False, "itens": [], "observacao": "", "erro": ultimo_erro}, usos
+
+
+def ler_pacientes_do_print(imagem, mime):
+    """Devolve (resultado, usos) com `resultado["pacientes"]` (ver ler_json_do_print)."""
+    resultado, usos = ler_json_do_print(imagem, mime)
+    resultado["pacientes"] = resultado.pop("itens")
+    return resultado, usos

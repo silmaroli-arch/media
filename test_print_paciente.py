@@ -73,7 +73,7 @@ with app.app_context():
 
 # falha na 1ª IA, resposta sem JSON na 2ª, sucesso na 3ª
 chamadas = []
-def falsa(cliente, modelo, imagem, mime):
+def falsa(cliente, modelo, imagem, mime, *resto):
     chamadas.append(modelo)
     if len(chamadas) == 1:
         raise RuntimeError("fora do ar")

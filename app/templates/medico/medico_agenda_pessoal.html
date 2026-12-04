@@ -14,9 +14,14 @@
       {% if eh_medico %}Os exames agendados com você.{% else %}Os exames agendados com os médicos do grupo.{% endif %}
     </p>
   </div>
-  <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalAgendarExame">
-    <i class="bi bi-calendar-plus me-1"></i> Agendar exame
-  </button>
+  <div class="d-flex gap-2">
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalImportarAgendamentos">
+      <i class="bi bi-upload me-1"></i> Importar vários
+    </button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalAgendarExame">
+      <i class="bi bi-calendar-plus me-1"></i> Agendar exame
+    </button>
+  </div>
 </div>
 
 {% if medicos %}
@@ -91,6 +96,37 @@
   </div>
 </div>
 
+{# Importação em massa (2026-12-04): planilha ou print de agenda; confere antes de gravar. #}
+<div class="modal fade" id="modalImportarAgendamentos" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-upload me-2"></i>Importar vários agendamentos</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted">Os pacientes e os exames precisam já estar cadastrados no MedIA. Você confere (e pode corrigir) tudo antes de gravar. Os pacientes não recebem aviso pelo WhatsApp nos agendamentos importados.</p>
+        <form method="post" action="{{ url_for('medico.agendamentos_importar_planilha') }}" enctype="multipart/form-data" class="border rounded p-3 mb-3">
+          <div class="fw-semibold mb-1">Por planilha <span class="badge text-bg-success">mais segura</span></div>
+          <p class="small text-muted mb-2">Excel (.xlsx) ou CSV com <strong>Paciente (ou CPF), Exame, Data e Hora</strong> (e, se quiser, Médico e Observações). Até 500 linhas.</p>
+          <a href="{{ url_for('medico.agendamentos_importar_modelo') }}" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-download"></i> Baixar planilha padrão</a>
+          <div class="input-group">
+            <input type="file" name="arquivo" class="form-control" accept=".xlsx,.csv" required>
+            <button class="btn btn-primary">Conferir</button>
+          </div>
+        </form>
+        <form method="post" action="{{ url_for('medico.agendamentos_importar_print') }}" enctype="multipart/form-data" class="border rounded p-3">
+          <div class="fw-semibold mb-1">Por print da agenda</div>
+          <p class="small text-muted mb-2">Print da agenda do outro sistema (até 40 por imagem). A IA lê e você confere linha por linha. Use planilha para volume grande.</p>
+          <div class="input-group">
+            <input type="file" name="imagem" class="form-control" accept="image/png,image/jpeg,image/webp" required>
+            <button class="btn btn-primary">Ler print</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="modal fade" id="modalAgendarExame" tabindex="-1" aria-labelledby="modalAgendarExameTitulo" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <form method="post" action="{{ url_for('medico.agenda_novo') }}" class="modal-content">
@@ -106,6 +142,7 @@
         <div class="alert alert-{{ categoria }} py-2 small">{{ msg }}</div>
         {% endfor %}
         {% endif %}
+        {% include "medico/_agenda_por_print.html" %}
         <div class="mb-3">
           <label class="form-label" for="agendar_paciente">Paciente</label>
           <select name="paciente_id" id="agendar_paciente" class="form-select" required>
