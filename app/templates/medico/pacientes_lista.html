@@ -6,7 +6,10 @@
   <h3>{% if current_user.tipo == "medico" %}Meus pacientes{% else %}Pacientes{% endif %}</h3>
   {% if current_user.perm_pacientes %}
   {# Abre numa janela, sem sair da lista (pedido do Silvan, 2026-10-21) #}
-  <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalNovoPaciente"><i class="bi bi-plus-lg"></i> Novo paciente</button>
+  <div class="d-flex gap-2">
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalImportarPacientes"><i class="bi bi-upload"></i> Importar vários</button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalNovoPaciente"><i class="bi bi-plus-lg"></i> Novo paciente</button>
+  </div>
   {% endif %}
 </div>
 <div class="card p-3">
@@ -146,6 +149,39 @@
     </form>
   </div>
 </div>
+{% if current_user.perm_pacientes %}
+{# Importação em massa (2026-12-04): planilha ou print de uma lista; confere antes de gravar. #}
+<div class="modal fade" id="modalImportarPacientes" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-upload me-2"></i>Importar vários pacientes</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted">Você confere (e pode corrigir) tudo antes de gravar. Não é enviada mensagem aos pacientes importados.</p>
+        <form method="post" action="{{ url_for('medico.pacientes_importar_planilha') }}" enctype="multipart/form-data" class="border rounded p-3 mb-3">
+          <div class="fw-semibold mb-1">Por planilha <span class="badge text-bg-success">mais segura</span></div>
+          <p class="small text-muted mb-2">Excel (.xlsx) ou CSV com as colunas <strong>Nome, CPF, Telefone e Data de nascimento</strong> (até 500 pacientes). Dá para usar a exportação do outro sistema.</p>
+          <a href="{{ url_for('medico.pacientes_importar_modelo') }}" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-download"></i> Baixar planilha padrão</a>
+          <div class="input-group">
+            <input type="file" name="arquivo" class="form-control" accept=".xlsx,.csv" required>
+            <button class="btn btn-primary">Conferir</button>
+          </div>
+        </form>
+        <form method="post" action="{{ url_for('medico.pacientes_importar_print') }}" enctype="multipart/form-data" class="border rounded p-3">
+          <div class="fw-semibold mb-1">Por print de uma lista</div>
+          <p class="small text-muted mb-2">Print da lista de pacientes do outro sistema (até {{ 40 }} por imagem). A IA lê e você confere linha por linha. Use planilha para listas grandes.</p>
+          <div class="input-group">
+            <input type="file" name="imagem" class="form-control" accept="image/png,image/jpeg,image/webp" required>
+            <button class="btn btn-primary">Ler print</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 <form method="post" action="{{ url_for('medico.pacientes_importar') }}" id="formImportarPaciente" class="d-none">
   <input type="hidden" name="cpf" id="importar_cpf">
 </form>

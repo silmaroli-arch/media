@@ -678,6 +678,184 @@ def _buscar_paciente_por_cpf_plataforma(cpf):
     )
 
 
+# ---------- Importar vários pacientes (planilha ou print de lista) ----------
+
+MAX_PACIENTES_PRINT = 40
+
+
+def _validar_linhas_pacientes(linhas):
+    """Confere cada linha ({nome, cpf, telefone, data_nascimento}) com as MESMAS
+    regras do cadastro individual e devolve a lista com os campos já formatados
+    e `problema` (texto, ou None se pode ser importada). Regra fixa, sem IA."""
+    do_escopo = {i for (i,) in db.session.query(Paciente.id).filter(_filtro_pacientes_da_empresa()).all()}
+    cpf_para_id = {}
+    for pid, cpf in db.session.query(Paciente.id, Paciente.cpf).filter(Paciente.cpf.isnot(None)).all():
+        cpf_para_id[re.sub(r"\D", "", cpf or "")] = pid
+    pares = {
+        (tel, nasc) for tel, nasc in db.session.query(Usuario.telefone, Paciente.data_nascimento)
+        .join(Paciente, Paciente.usuario_id == Usuario.id).filter(_filtro_pacientes_da_empresa()).all()
+    }
+    vistos_cpf, vistos_par, saida = {}, {}, []
+    for n, l in enumerate(linhas):
+        nome = formatar_nome_proprio((l.get("nome") or "").strip())
+        digitos = re.sub(r"\D", "", l.get("cpf") or "")
+        cpf = f"{digitos[:3]}.{digitos[3:6]}.{digitos[6:9]}-{digitos[9:]}" if len(digitos) == 11 else (l.get("cpf") or "").strip()
+        tel_texto = (l.get("telefone") or "").strip()
+        tel_digitos = re.sub(r"\D", "", tel_texto)
+        if tel_digitos.startswith("55") and len(tel_digitos) in (12, 13):
+            tel_digitos = tel_digitos[2:]
+        telefone = normalizar_telefone(tel_digitos) if tel_digitos else ""
+        nasc_texto = (l.get("data_nascimento") or "").strip()
+        nasc = _parse_data_nascimento(nasc_texto)
+        problema = None
+        if not nome:
+            problema = "Falta o nome."
+        elif not digitos:
+            problema = "Falta o CPF."
+        elif not validar_cpf(digitos):
+            problema = "CPF inválido (confira os números)."
+        elif not tel_digitos:
+            problema = "Falta o telefone (sem ele o paciente não recebe as mensagens)."
+        elif telefone_incompleto(tel_digitos):
+            problema = "Telefone incompleto (DDD + número)."
+        elif not nasc_texto:
+            problema = "Falta a data de nascimento."
+        elif not nasc or nasc > date.today() or nasc.year < 1900:
+            problema = "Data de nascimento inválida (use DD/MM/AAAA)."
+        elif digitos in vistos_cpf:
+            problema = f"CPF repetido na lista (mesmo da linha {vistos_cpf[digitos]})."
+        elif digitos in cpf_para_id and cpf_para_id[digitos] in do_escopo:
+            problema = "Já é paciente desta empresa - será ignorado."
+        elif digitos in cpf_para_id:
+            problema = ("Já tem cadastro na plataforma (outra clínica). Use \"Novo paciente\" > CPF > "
+                        "\"Importar para este grupo\" para este paciente.")
+        elif (telefone, nasc) in pares or (telefone, nasc) in vistos_par:
+            problema = "Já existe paciente com esse telefone e data de nascimento."
+        vistos_cpf.setdefault(digitos, n + 1)
+        if telefone and nasc:
+            vistos_par.setdefault((telefone, nasc), n + 1)
+        if tel_digitos and not telefone_incompleto(tel_digitos):
+            tel_exibir = (f"({tel_digitos[:2]}) {tel_digitos[2:7]}-{tel_digitos[7:]}" if len(tel_digitos) == 11
+                          else f"({tel_digitos[:2]}) {tel_digitos[2:6]}-{tel_digitos[6:]}")
+        else:
+            tel_exibir = tel_texto
+        saida.append({"nome": nome, "cpf": cpf, "telefone": tel_exibir,
+                      "data_nascimento": nasc.strftime("%d/%m/%Y") if nasc else nasc_texto,
+                      "problema": problema, "_telefone": telefone, "_nasc": nasc, "_digitos": digitos})
+    return saida
+
+
+def _tela_conferir_pacientes(linhas, origem, mensagem=None):
+    itens = _validar_linhas_pacientes(linhas)
+    return render_template("medico/pacientes_importar_conferir.html", itens=itens, origem=origem, mensagem=mensagem,
+                           validos=sum(1 for i in itens if not i["problema"]))
+
+
+@medico_bp.route("/pacientes/importar/modelo")
+@login_required
+@staff_required
+@permissao_required("perm_pacientes")
+def pacientes_importar_modelo():
+    from app.pacientes_importacao import modelo_xlsx
+
+    return send_file(io.BytesIO(modelo_xlsx()), as_attachment=True, download_name="modelo_pacientes.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@medico_bp.route("/pacientes/importar/planilha", methods=["POST"])
+@login_required
+@staff_required
+@permissao_required("perm_pacientes")
+def pacientes_importar_planilha():
+    """Passo 1: lê a planilha e mostra a conferência (nada é gravado)."""
+    from app.pacientes_importacao import ErroImportacao, ler_planilha
+
+    arquivo = request.files.get("arquivo")
+    if not arquivo or not arquivo.filename:
+        flash("Selecione a planilha (.xlsx ou .csv).", "danger")
+        return redirect(url_for("medico.pacientes_lista"))
+    try:
+        linhas = ler_planilha(arquivo.stream.read(), arquivo.filename)
+    except ErroImportacao as erro:
+        flash(str(erro), "danger")
+        return redirect(url_for("medico.pacientes_lista"))
+    return _tela_conferir_pacientes(linhas, "planilha")
+
+
+@medico_bp.route("/pacientes/importar/print", methods=["POST"])
+@login_required
+@staff_required
+@permissao_required("perm_pacientes")
+def pacientes_importar_print():
+    """Passo 1 (por print): a IA lê a LISTA de pacientes do print e mostra a conferência
+    (nada é gravado; a imagem não é guardada). Ver app.ia_print_paciente."""
+    from app.ia_print_paciente import MAX_BYTES, ler_pacientes_do_print, tipo_da_imagem
+
+    arquivo = request.files.get("imagem")
+    conteudo = arquivo.stream.read(MAX_BYTES + 1) if arquivo else b""
+    mime = tipo_da_imagem(conteudo) if conteudo else None
+    if not conteudo or len(conteudo) > MAX_BYTES or not mime:
+        flash("Envie uma imagem PNG, JPEG ou WebP de até 6 MB.", "danger")
+        return redirect(url_for("medico.pacientes_lista"))
+    resultado, usos = ler_pacientes_do_print(conteudo, mime)
+    for uso in usos:
+        registrar_chamada_ia("print_paciente", uso["provedor"], uso["modelo"], uso["entrada"], uso["saida"],
+                             resultado["ok"], usuario_id=current_user.id)
+    db.session.commit()
+    if not resultado["ok"]:
+        flash(resultado["erro"], "danger")
+        return redirect(url_for("medico.pacientes_lista"))
+    lidos = resultado["pacientes"]
+    if not lidos:
+        flash("Não encontrei pacientes nesse print." + (f" ({resultado['observacao']})" if resultado["observacao"] else ""), "warning")
+        return redirect(url_for("medico.pacientes_lista"))
+    aviso = None
+    if len(lidos) > MAX_PACIENTES_PRINT:
+        aviso = (f"O print tem {len(lidos)} pacientes; trouxe os {MAX_PACIENTES_PRINT} primeiros. Para listas grandes, "
+                 "use a planilha (mais segura que a leitura de imagem).")
+        lidos = lidos[:MAX_PACIENTES_PRINT]
+    return _tela_conferir_pacientes(lidos, "print", aviso)
+
+
+@medico_bp.route("/pacientes/importar/confirmar", methods=["POST"])
+@login_required
+@staff_required
+@permissao_required("perm_pacientes")
+def pacientes_importar_confirmar():
+    """Passo 2: revalida as linhas marcadas (podem ter sido corrigidas na tela) e grava as
+    válidas. As que ainda têm problema voltam para correção. Não manda boas-vindas por WhatsApp."""
+    empresa = empresa_atual()
+    marcados = [i for i in request.form.getlist("marcar") if i.isdigit()][:600]
+    linhas = [{"nome": request.form.get(f"nome_{i}", ""), "cpf": request.form.get(f"cpf_{i}", ""),
+               "telefone": request.form.get(f"telefone_{i}", ""), "data_nascimento": request.form.get(f"data_nascimento_{i}", "")}
+              for i in marcados]
+    if not linhas:
+        flash("Nenhum paciente marcado para importar.", "warning")
+        return redirect(url_for("medico.pacientes_lista"))
+    itens = _validar_linhas_pacientes(linhas)
+    gravados, restantes = 0, []
+    for i, l in zip(itens, linhas):
+        if i["problema"]:
+            restantes.append(l)
+            continue
+        usuario = encontrar_conta_paciente(i["_telefone"], i["_nasc"])
+        if not usuario:
+            usuario = Usuario(nome=i["nome"], telefone=i["_telefone"], tipo="paciente")
+            db.session.add(usuario)
+            db.session.flush()
+        paciente = Paciente(empresa_id=None, usuario_id=usuario.id, nome=i["nome"], cpf=i["cpf"],
+                            data_nascimento=i["_nasc"], telefone=i["_telefone"])
+        db.session.add(paciente)
+        db.session.flush()
+        _associar_paciente_ao_escopo_atual(paciente, empresa)
+        gravados += 1
+    db.session.commit()
+    if not restantes:
+        flash(f"{gravados} paciente(s) importado(s). Nenhuma mensagem de boas-vindas foi enviada.", "success")
+        return redirect(url_for("medico.pacientes_lista"))
+    return _tela_conferir_pacientes(restantes, "correcao", f"{gravados} paciente(s) importado(s). Os abaixo precisam de correção.")
+
+
 @medico_bp.route("/pacientes/novo/print", methods=["POST"])
 @login_required
 @staff_required
