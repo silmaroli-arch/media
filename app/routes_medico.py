@@ -2919,6 +2919,20 @@ def _mensagem_conflito(conflito, inicio, duracao_minutos):
     return " ".join(partes)
 
 
+def _contexto_agendamento():
+    """Pacientes, exames e médicos que a janela "Agendar exame" oferece ao usuário
+    atual (mesmo escopo de medico_agenda_pessoal) + a filial atual."""
+    filial = clinica_atual()
+    pacientes = Paciente.query.filter(_filtro_pacientes_da_empresa()).all()
+    exames_query = Exame.query.filter(_filtro_exame_por_filial(filial), Exame.associado.is_(True))
+    if eh_medico():
+        exames_query = exames_query.filter(
+            or_(Exame.medico_id == current_user.id, Exame.medicos_extra.any(id=current_user.id))
+        )
+    medicos = [] if eh_medico() else _medicos_do_escopo_atual(filial)
+    return pacientes, exames_query.all(), medicos, filial
+
+
 @medico_bp.route("/agenda/novo/print", methods=["POST"])
 @login_required
 @staff_required
@@ -2951,18 +2965,197 @@ def agenda_novo_print():
         return jsonify({"ok": False, "erro": "Não encontrei agendamentos nesse print." + (
             f" ({resultado['observacao']})" if resultado["observacao"] else "")})
 
-    # Mesmo escopo da janela "Agendar exame" (medico_agenda_pessoal).
-    filial = clinica_atual()
-    pacientes = Paciente.query.filter(_filtro_pacientes_da_empresa()).all()
-    exames_query = Exame.query.filter(_filtro_exame_por_filial(filial), Exame.associado.is_(True))
-    if eh_medico():
-        exames_query = exames_query.filter(
-            or_(Exame.medico_id == current_user.id, Exame.medicos_extra.any(id=current_user.id))
-        )
-    exames = exames_query.all()
-    medicos = [] if eh_medico() else _medicos_do_escopo_atual(filial)
+    pacientes, exames, medicos, _filial = _contexto_agendamento()
     agendamentos = [casar_agendamento(b, pacientes, exames, medicos) for b in lidos[:30]]
     return jsonify({"ok": True, "agendamentos": agendamentos})
+
+
+# ---------- Importar vários agendamentos (planilha ou print de agenda) ----------
+
+MAX_AGENDAMENTOS_PRINT = 40
+
+
+def _validar_linhas_agendamentos(linhas):
+    """Confere cada linha ({paciente, cpf, exame, data, hora, medico, observacoes}) com as
+    regras do "Agendar exame" individual e devolve campos já casados com o cadastro
+    (texto exato) + `problema` (None se pode ser importada) + `aviso`. Regra fixa, sem IA."""
+    from app.ia_print_agenda import casar_agendamento
+
+    pacientes, exames, medicos, _filial = _contexto_agendamento()
+    por_pac = {p.id: p for p in pacientes}
+    por_exame = {e.id: e for e in exames}
+    por_medico = {m.id: m for m in medicos}
+    agora = agora_brasilia().replace(tzinfo=None)
+    ocupados, saida = [], []  # ocupados: (medico_id, inicio, fim, linha) já aceitos nesta lista
+    for n, l in enumerate(linhas):
+        c = casar_agendamento({"paciente": l.get("paciente"), "cpf": l.get("cpf"), "exame": l.get("exame"),
+                               "data": l.get("data"), "hora": l.get("hora"), "medico": l.get("medico")},
+                              pacientes, exames, medicos)
+        pac = por_pac.get(int(c["paciente_id"])) if c["paciente_id"] else None
+        exame = por_exame.get(int(c["exame_id"])) if c["exame_id"] else None
+        inicio = datetime.strptime(c["data_hora"], "%Y-%m-%dT%H:%M") if c["data_hora"] else None
+        problema, aviso = None, None
+        medico_id = int(c["medico_id"]) if c["medico_id"] else None
+        if eh_medico():
+            medico_id = current_user.id
+        elif exame and not medico_id:
+            candidatos = [m for m in medicos if exame.medico_pode_atender(m.id)]
+            if len(candidatos) == 1:
+                medico_id = candidatos[0].id
+        if not pac or not exame or not inicio:
+            problema = " ".join(a for a in c["avisos"] if not a.startswith("Na lista está") and not a.startswith("Médico"))
+            if not problema:
+                problema = "Confira paciente, exame, data e hora."
+        else:
+            aviso = next((a for a in c["avisos"] if a.startswith("Na lista está")), None)
+            if inicio < agora:
+                problema = "A data/hora já passou."
+            elif not medico_id:
+                problema = "Escolha o médico que atende este exame."
+            elif not exame.medico_pode_atender(medico_id):
+                problema = "Este médico não atende esse exame."
+            else:
+                conflito = _agendamento_em_conflito(medico_id, inicio, exame.duracao_minutos)
+                if conflito:
+                    problema = _mensagem_conflito(conflito, inicio, exame.duracao_minutos)
+                else:
+                    fim = inicio + timedelta(minutes=exame.duracao_minutos or 0)
+                    for m_id, i0, f0, ln in ocupados:
+                        if m_id == medico_id and (i0 == inicio or (i0 < fim and inicio < f0)):
+                            problema = f"Conflita com a linha {ln} desta lista (mesmo médico e horário)."
+                            break
+                    else:
+                        ocupados.append((medico_id, inicio, fim, n + 1))
+        saida.append({
+            "paciente": pac.nome if pac else (l.get("paciente") or "").strip(), "cpf": (l.get("cpf") or "").strip(),
+            "exame": exame.nome if exame else (l.get("exame") or "").strip(),
+            "medico_id": medico_id if (medico_id and not eh_medico()) else "",
+            "data": inicio.strftime("%d/%m/%Y") if inicio else (l.get("data") or "").strip(),
+            "hora": inicio.strftime("%H:%M") if inicio else (l.get("hora") or "").strip(),
+            "observacoes": (l.get("observacoes") or "").strip(), "problema": problema, "aviso": aviso,
+            "_paciente": pac, "_exame": exame, "_medico_id": medico_id, "_inicio": inicio,
+        })
+    return saida
+
+
+def _tela_conferir_agendamentos(linhas, origem, mensagem=None):
+    itens = _validar_linhas_agendamentos(linhas)
+    _p, exames, medicos, _f = _contexto_agendamento()
+    return render_template("medico/agendamentos_importar_conferir.html", itens=itens, origem=origem, mensagem=mensagem,
+                           exames=exames, medicos=medicos, validos=sum(1 for i in itens if not i["problema"]))
+
+
+@medico_bp.route("/agenda/importar/modelo")
+@login_required
+@staff_required
+def agendamentos_importar_modelo():
+    from app.agendamentos_importacao import modelo_xlsx
+
+    return send_file(io.BytesIO(modelo_xlsx()), as_attachment=True, download_name="modelo_agendamentos.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@medico_bp.route("/agenda/importar/planilha", methods=["POST"])
+@login_required
+@staff_required
+def agendamentos_importar_planilha():
+    """Passo 1: lê a planilha e mostra a conferência (nada é gravado)."""
+    from app.agendamentos_importacao import ErroImportacao, ler_planilha
+
+    arquivo = request.files.get("arquivo")
+    if not arquivo or not arquivo.filename:
+        flash("Selecione a planilha (.xlsx ou .csv).", "danger")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    try:
+        linhas = ler_planilha(arquivo.stream.read(), arquivo.filename)
+    except ErroImportacao as erro:
+        flash(str(erro), "danger")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    return _tela_conferir_agendamentos(linhas, "planilha")
+
+
+@medico_bp.route("/agenda/importar/print", methods=["POST"])
+@login_required
+@staff_required
+def agendamentos_importar_print():
+    """Passo 1 (por print): a IA lê os agendamentos do print da agenda e mostra a conferência
+    (nada é gravado; a imagem não é guardada). Ver app.ia_print_agenda."""
+    from app.ia_print_agenda import PROMPT, SISTEMA
+    from app.ia_print_paciente import MAX_BYTES, ler_json_do_print, tipo_da_imagem
+
+    arquivo = request.files.get("imagem")
+    conteudo = arquivo.stream.read(MAX_BYTES + 1) if arquivo else b""
+    mime = tipo_da_imagem(conteudo) if conteudo else None
+    if not conteudo or len(conteudo) > MAX_BYTES or not mime:
+        flash("Envie uma imagem PNG, JPEG ou WebP de até 6 MB.", "danger")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    resultado, usos = ler_json_do_print(conteudo, mime, PROMPT, SISTEMA, chave="agendamentos",
+                                        normalizar=lambda b: b, ponto="print_agenda")
+    for uso in usos:
+        registrar_chamada_ia("print_agenda", uso["provedor"], uso["modelo"], uso["entrada"], uso["saida"],
+                             resultado["ok"], usuario_id=current_user.id)
+    db.session.commit()
+    if not resultado["ok"]:
+        flash(resultado["erro"], "danger")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    lidos = resultado["itens"]
+    if not lidos:
+        flash("Não encontrei agendamentos nesse print." + (f" ({resultado['observacao']})" if resultado["observacao"] else ""), "warning")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    aviso = None
+    if len(lidos) > MAX_AGENDAMENTOS_PRINT:
+        aviso = (f"O print tem {len(lidos)} agendamentos; trouxe os {MAX_AGENDAMENTOS_PRINT} primeiros. Para listas grandes, "
+                 "use a planilha (mais segura que a leitura de imagem).")
+        lidos = lidos[:MAX_AGENDAMENTOS_PRINT]
+    linhas = [{"paciente": b.get("paciente"), "cpf": b.get("cpf"), "exame": b.get("exame"), "data": b.get("data"),
+               "hora": b.get("hora"), "medico": b.get("medico"), "observacoes": ""} for b in lidos]
+    return _tela_conferir_agendamentos(linhas, "print", aviso)
+
+
+@medico_bp.route("/agenda/importar/confirmar", methods=["POST"])
+@login_required
+@staff_required
+def agendamentos_importar_confirmar():
+    """Passo 2: revalida as linhas marcadas (podem ter sido corrigidas na tela) e grava as
+    válidas. As que ainda têm problema voltam para correção. Não manda o aviso de
+    "agendamento criado" por WhatsApp aos pacientes."""
+    marcados = [i for i in request.form.getlist("marcar") if i.isdigit()][:600]
+    nomes = ("paciente", "cpf", "exame", "data", "hora", "observacoes")
+    linhas = []
+    for i in marcados:
+        l = {n: request.form.get(f"{n}_{i}", "") for n in nomes}
+        medico_id = request.form.get(f"medico_{i}", type=int)
+        l["medico"] = ""
+        l["_medico_id"] = medico_id
+        linhas.append(l)
+    if not linhas:
+        flash("Nenhum agendamento marcado para importar.", "warning")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    # O médico escolhido na tela vira o nome exato para o mesmo casamento da leitura.
+    _p, _e, medicos, filial = _contexto_agendamento()
+    por_id = {m.id: m for m in medicos}
+    for l in linhas:
+        if l["_medico_id"] in por_id:
+            l["medico"] = por_id[l["_medico_id"]].nome
+    itens = _validar_linhas_agendamentos(linhas)
+    gravados, restantes = 0, []
+    for i, l in zip(itens, linhas):
+        if i["problema"]:
+            restantes.append(l)
+            continue
+        db.session.add(Agendamento(
+            grupo_id=filial.id if filial else None,
+            criado_por_id=current_user.id if not filial else None,
+            paciente_id=i["_paciente"].id, exame_id=i["_exame"].id, medico_id=i["_medico_id"],
+            data_hora=i["_inicio"], observacoes=i["observacoes"],
+        ))
+        db.session.flush()
+        gravados += 1
+    db.session.commit()
+    if not restantes:
+        flash(f"{gravados} agendamento(s) importado(s). Nenhum aviso foi enviado aos pacientes pelo WhatsApp.", "success")
+        return redirect(url_for("medico.medico_agenda_pessoal"))
+    return _tela_conferir_agendamentos(restantes, "correcao", f"{gravados} agendamento(s) importado(s). Os abaixo precisam de correção.")
 
 
 @medico_bp.route("/agenda/novo", methods=["GET", "POST"])

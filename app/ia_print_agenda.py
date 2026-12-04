@@ -80,7 +80,7 @@ def casar_agendamento(bruto, pacientes, exames, medicos=None, hoje=None):
     if achado:
         campos["paciente_id"] = str(achado.id)
     elif not nome:
-        avisos.append("Paciente não encontrado no print.")
+        avisos.append("Paciente não informado.")
     elif not any(a.startswith("Há mais de um paciente") for a in avisos):
         avisos.append(f"O paciente \"{nome}\" não está cadastrado no MedIA. Cadastre em Pacientes "
                       "(dá para usar \"Preencher por print\" lá) e volte aqui.")
@@ -97,7 +97,7 @@ def casar_agendamento(bruto, pacientes, exames, medicos=None, hoje=None):
             parecidos = [e for e in exames if n in normalizar(e.nome) or normalizar(e.nome) in n]
             if len(parecidos) == 1:
                 exame = parecidos[0]
-                avisos.append(f"No print está \"{texto_exame}\"; escolhi \"{exame.nome}\" pelo nome parecido - confira.")
+                avisos.append(f"Na lista está \"{texto_exame}\"; escolhi \"{exame.nome}\" pelo nome parecido - confira.")
             elif len(parecidos) > 1:
                 avisos.append(f"\"{texto_exame}\" combina com mais de um exame seu - escolha o exame certo.")
         if exame:
@@ -105,7 +105,7 @@ def casar_agendamento(bruto, pacientes, exames, medicos=None, hoje=None):
         elif not any("combina com mais de um" in a for a in avisos):
             avisos.append(f"O exame \"{texto_exame}\" não existe entre os exames cadastrados - escolha o exame.")
     else:
-        avisos.append("Exame não encontrado no print.")
+        avisos.append("Exame não informado.")
 
     # --- médico (só quando o print traz o nome e ele casa exatamente) ---
     if medicos:
@@ -116,22 +116,22 @@ def casar_agendamento(bruto, pacientes, exames, medicos=None, hoje=None):
             if len(iguais) == 1:
                 campos["medico_id"] = str(iguais[0].id)
             else:
-                avisos.append(f"Médico \"{nome_medico}\" do print não identificado - escolha o médico.")
+                avisos.append(f"Médico \"{nome_medico}\" da lista não identificado - escolha o médico.")
 
     # --- data e hora ---
     texto_data = str(bruto.get("data") or "").strip()
     texto_hora = str(bruto.get("hora") or "").strip()
     data, hora = _data(texto_data), _hora(texto_hora)
     if not texto_data:
-        avisos.append("Data não encontrada no print.")
+        avisos.append("Data não informada.")
     elif not data:
-        avisos.append(f"A data \"{texto_data}\" do print não está completa (dia/mês/ano) - informe a data.")
+        avisos.append(f"A data \"{texto_data}\" não está completa (dia/mês/ano) - informe a data.")
     elif data < hoje:
-        avisos.append("A data lida é anterior a hoje - confira com o print.")
+        avisos.append("A data lida é anterior a hoje - confira.")
     elif data > hoje + timedelta(days=730):
-        avisos.append("A data lida está muito distante - confira com o print.")
+        avisos.append("A data lida está muito distante - confira.")
     if not texto_hora:
-        avisos.append("Horário não encontrado no print.")
+        avisos.append("Horário não informado.")
     elif not hora:
         avisos.append(f"O horário \"{texto_hora}\" não foi entendido - informe o horário.")
     if data and hora:
