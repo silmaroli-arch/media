@@ -31,9 +31,9 @@
       <div class="row align-items-center gy-4 gx-lg-5">
         <div class="col-lg-6">
           <span class="selo mb-3"><i class="bi bi-whatsapp me-1"></i> Preparo de exames pelo WhatsApp</span>
-          <h1 class="display-5 fw-bold mt-3">Seu paciente tira as dúvidas do preparo pelo WhatsApp. Você decide se quer revisar.</h1>
+          <h1 class="display-5 fw-bold mt-3">Exame cancelado por preparo mal feito? O MedIA responde o seu paciente pelo WhatsApp.</h1>
           <p class="lead mt-3">
-            Duas IAs respondem a cada pergunta com base no <strong>seu</strong> preparo e no FAQ do MedIA,
+            Duas IAs respondem a cada dúvida com base no <strong>seu</strong> preparo e no FAQ do MedIA,
             uma base de conhecimento sobre mais de 60 tipos de exame. Quer revisar antes de chegar ao paciente?
             Ligue a aprovação. Prefere que respondam sozinhas? Também pode.
           </p>
@@ -84,6 +84,86 @@
         </div>
       </div>
     </section>
+
+    {# ---------- Menos digitação (importar vários, por print, PDF) ---------- #}
+    <section class="secao-clara py-5">
+      <div class="container">
+        <h2 class="fw-bold text-center mb-2">Menos digitação no dia a dia</h2>
+        <p class="text-center text-muted mb-5">Cadastre pacientes e agendamentos de uma vez, e traga o seu preparo pronto de um PDF.</p>
+        <div class="row g-4 align-items-center mb-5">
+          <div class="col-lg-5">
+            <h4 class="fw-semibold">Importe vários de uma vez</h4>
+            <p class="text-muted">Tem uma lista de pacientes ou uma agenda em outro sistema? Envie uma <strong>planilha</strong> (Excel ou CSV)
+              ou um <strong>print</strong> da lista. O MedIA lê, e você confere linha por linha.</p>
+            <ul class="text-muted">
+              <li>Pacientes e agendamentos, os dois do mesmo jeito.</li>
+              <li>Nada é gravado antes da sua conferência. Você corrige qualquer campo na tela.</li>
+              <li>Linhas com problema, como CPF inválido ou paciente não cadastrado, ficam sinalizadas e desmarcadas.</li>
+              <li>Os pacientes importados não recebem mensagem automática.</li>
+            </ul>
+          </div>
+          <div class="col-lg-7">
+            <img src="{{ url_for('static', filename='img/site/importar-pacientes-conferir.png') }}" class="img-fluid rounded shadow-sm border" loading="lazy"
+                 alt="Tela de conferência da importação de pacientes, com linhas prontas e linhas com problema sinalizadas">
+            <p class="small text-muted text-center mt-2 mb-0">Exemplo com dados fictícios.</p>
+          </div>
+        </div>
+        <div class="row g-4 align-items-center flex-lg-row-reverse mb-5">
+          <div class="col-lg-5">
+            <h4 class="fw-semibold">Agenda também, e sem chute</h4>
+            <p class="text-muted">Na importação de agendamentos, o paciente e o exame precisam existir no MedIA com o mesmo nome.
+              Se não existirem, a linha fica sinalizada para você corrigir, em vez de o sistema adivinhar. Datas passadas
+              e horários em conflito também são apontados.</p>
+          </div>
+          <div class="col-lg-7">
+            <img src="{{ url_for('static', filename='img/site/importar-agenda-conferir.png') }}" class="img-fluid rounded shadow-sm border" loading="lazy"
+                 alt="Tela de conferência da importação de agendamentos, com uma linha sinalizada por paciente não cadastrado">
+            <p class="small text-muted text-center mt-2 mb-0">Exemplo com dados fictícios.</p>
+          </div>
+        </div>
+        <div class="row g-4 align-items-center">
+          <div class="col-lg-5">
+            <h4 class="fw-semibold">Seu preparo, direto do PDF</h4>
+            <p class="text-muted">Envie o PDF com as orientações do exame. A IA lê o arquivo e preenche o formulário
+              (jejum, dieta, medicamentos e horários) para você revisar. O que você não confirmar não é salvo.</p>
+            <p class="text-muted mb-0">Também dá para criar pacientes e agendamentos <strong>por print</strong>, direto na tela de cadastro.</p>
+          </div>
+          <div class="col-lg-7 text-center">
+            <img src="{{ url_for('static', filename='img/site/importar-pdf-preparo-modal.png') }}" class="img-fluid rounded shadow-sm border" loading="lazy" style="max-width: 420px;"
+                 alt="Janela para importar o PDF do preparo e extrair os dados">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {# ---------- Malu, a assistente de ajuda ---------- #}
+    <section class="container py-5">
+      <div class="row align-items-center g-4">
+        <div class="col-md-2 text-center">
+          <span class="passo-num" style="width: 4.5rem; height: 4.5rem; font-size: 2rem; background: #0e9aa7;">M</span>
+        </div>
+        <div class="col-md-10">
+          <h3 class="fw-bold">Conheça a Malu, a assistente do MedIA</h3>
+          <p class="text-muted mb-2">Ficou com dúvida de como fazer algo no sistema? Clique em <strong>"Fale com a Malu"</strong>, no topo de qualquer tela.
+            A Malu é a assistente virtual do MedIA: usa IA para responder, na hora, as suas perguntas sobre o sistema.</p>
+          <p class="text-muted mb-0">Ela serve a você, médico ou secretária. As dúvidas dos pacientes sobre o preparo são respondidas pelo fluxo do WhatsApp descrito acima.</p>
+        </div>
+      </div>
+    </section>
+
+    {% if tem_video %}
+    {# ---------- Vídeo ---------- #}
+    <section class="secao-clara py-5">
+      <div class="container text-center">
+        <h2 class="fw-bold mb-2">Veja o MedIA em um minuto</h2>
+        <p class="text-muted mb-4">O que o app faz, do preparo à resposta ao paciente.</p>
+        <video controls preload="metadata" playsinline style="max-width: 320px; width: 100%; border-radius: 1rem;" class="shadow">
+          <source src="{{ url_for('static', filename='video/anuncio.mp4') }}" type="video/mp4">
+          Seu navegador não reproduz este vídeo.
+        </video>
+      </div>
+    </section>
+    {% endif %}
 
     {# ---------- Como o MedIA responde (pedido do Silvan, 2026-10-20) ---------- #}
     <section class="py-5" style="background: #fff;">
