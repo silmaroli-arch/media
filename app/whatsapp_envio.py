@@ -393,14 +393,23 @@ def enviar_agendamento_criado_whatsapp(agendamento):
     # Quando o template ganhar uma versão com a frase no fim, voltar a
     # mandar só a data aqui.
     instrucao_cpf = "Para começar a tirar dúvidas, digite o seu CPF"
+    # Nome do médico (pedido do Silvan, 2026-12-23): também SEM mexer no template
+    # aprovado - vai na mesma variável {{3}}, logo depois da data/hora ("...agendado
+    # para 25/12/2026 às 08:00 com Dr(a). Fulano. Para começar..."). Sem gênero no
+    # cadastro, o tratamento é "Dr(a)." (não repete se o nome já começa com Dr/Dra).
+    medico = getattr(agendamento, "medico", None)
+    nome_medico = (medico.nome or "").strip() if medico else ""
+    if nome_medico and not re.match(r"(?i)^dra?\b\.?", nome_medico):
+        nome_medico = f"Dr(a). {nome_medico}"
+    com_medico = f" com {nome_medico}" if nome_medico else ""
     return enviar_mensagem_whatsapp(
         paciente.telefone,
         texto=(
             f"Olá, {paciente.nome}! Seu exame {exame.nome} foi agendado para "
-            f"{data_hora_formatada}. Salve este número: é por aqui que você tira "
+            f"{data_hora_formatada}{com_medico}. Salve este número: é por aqui que você tira "
             "dúvidas sobre o preparo do exame.\n\n"
             f"{instrucao_cpf}."
         ),
-        content_variables=[paciente.nome, exame.nome, f"{data_hora_formatada}. {instrucao_cpf}"],
+        content_variables=[paciente.nome, exame.nome, f"{data_hora_formatada}{com_medico}. {instrucao_cpf}"],
         nome_template_env="WHATSAPP_META_TEMPLATE_AGENDAMENTO_CRIADO",
     )
