@@ -831,9 +831,9 @@ if not tem_dono:
     conn.execute(
         "INSERT INTO usuarios (nome, email, senha_hash, tipo, ativo, "
         "perm_pacientes, perm_equipe, perm_filiais, perm_dados_clinica, perm_medicos_preparo, licenca_status, "
-        "aprovacao_perguntas_paciente, ciclo_licenca) "
+        "aprovacao_perguntas_paciente, ciclo_licenca, confiar_ia_fora_do_preparo, tester) "
         "VALUES ('Dono da Plataforma', 'dono@plataforma.com', %s, 'dono', TRUE, "
-        "FALSE, FALSE, FALSE, FALSE, FALSE, 'trial', TRUE, 'mensal')",
+        "FALSE, FALSE, FALSE, FALSE, FALSE, 'trial', TRUE, 'mensal', FALSE, FALSE)",
         (_gerar_hash_senha("123456"),),
     )
     print("Conta do dono recriada (dono@plataforma.com / 123456) - a base estava sem nenhum dono.")
