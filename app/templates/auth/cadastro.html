@@ -145,9 +145,6 @@
             <div class="invalid-feedback" id="senha_confirmacao_status"></div>
           </div>
           {% endif %}
-          <div class="col-12" id="campos-fiscais" style="display:none;"><div class="row g-3">
-            {% with u = None %}{% include "auth/_dados_fiscais.html" %}{% endwith %}
-          </div></div>
         </div>
 
         {# Pedido do Silvan (2026-09-25): esse parâmetro já existia (tela
@@ -208,7 +205,6 @@ function atualizarCampoCrm() {
   document.getElementById('campo-data-nascimento').style.display = ehMedico ? 'block' : 'none';
   document.getElementById('data_nascimento').required = ehMedico;
   document.getElementById('campo-aprovacao').style.display = ehMedico ? 'block' : 'none';
-  document.getElementById('campos-fiscais').style.display = ehMedico ? 'block' : 'none';
 }
 atualizarCampoCrm();
 

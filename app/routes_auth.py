@@ -558,12 +558,8 @@ def cadastro():
         # informa no 1º "Novo modelo de preparo" ou em Meus dados.
         usuario.especialidade = None
         usuario.data_nascimento = data_nascimento
-        # Dados fiscais (nota fiscal da licença) - opcionais no cadastro do médico.
-        if papel == "medico":
-            erro_fiscal = aplicar_dados_fiscais(usuario, request.form)
-            if erro_fiscal:
-                flash(erro_fiscal, "danger")
-                return render_template("auth/cadastro.html")
+        # Dados fiscais (nota fiscal da licença): saíram do cadastro (2026-12-23);
+        # o médico os informa em "Meus dados".
         # Checkbox "Exigir minha aprovação antes de responder o paciente"
         # (ver auth/cadastro.html) - checkbox desmarcado não manda a
         # chave no POST, então ausência = False (não exigir aprovação).
