@@ -400,7 +400,9 @@ def create_app():
             # usada no cadastro (PlataformaConfig.trial_dias).
             from flask import render_template
             from app.models import PlataformaConfig
-            return render_template("site/inicio.html", trial_dias=PlataformaConfig.obter().trial_dias)
+            import os
+            tem_video = os.path.exists(os.path.join(app.static_folder, "video", "anuncio.mp4"))
+            return render_template("site/inicio.html", trial_dias=PlataformaConfig.obter().trial_dias, tem_video=tem_video)
         if current_user.is_dono:
             return redirect(url_for("dono.dashboard"))
         if current_user.is_staff:
