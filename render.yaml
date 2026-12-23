@@ -80,10 +80,12 @@ services:
     # startCommand faz sozinho, tem que ser feito manualmente uma vez.
     startCommand: "python gerar_deploy_info_render.py; python migrar_banco.py && gunicorn application:application --timeout 120"
     envVars:
+      # DATABASE_URL gerenciada no painel do Render (aponta para o banco
+      # media-prod-db-2, criado por restauração fora do Blueprint, plano
+      # basic-256mb com disco de 1 GB). NÃO voltar para fromDatabase do
+      # antigo media-prod-db (excluído) - recriaria um banco vazio de 1 GB.
       - key: DATABASE_URL
-        fromDatabase:
-          name: media-prod-db
-          property: connectionString
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       # As mesmas variáveis opcionais do media-dev (ver render.yaml do
@@ -118,11 +120,8 @@ services:
       - key: APP_URL_PUBLICA
         sync: false
 
-databases:
-  - name: media-prod-db
-    plan: basic-1gb
-    databaseName: media_prod
-    user: media_prod
+# O banco de produção (media-prod-db-2) não é declarado aqui: foi criado
+# por restauração (Point-in-Time Recovery) fora do Blueprint.
 
 # Variáveis a preencher manualmente no painel do Render (Dashboard >
 # media-prod > Environment) - NÃO é uma cópia direta do media-dev:
