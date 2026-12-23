@@ -33,6 +33,9 @@ repositório, ver .env.example):
   janela de 24h da última mensagem do paciente; fora dela, a Meta recusa
   e o envio é só registrado como falha (a resposta continua disponível
   na área web).
+- WHATSAPP_BOAS_VINDAS_PACIENTE (opcional, "1" liga): a boas-vindas do
+  PACIENTE está DESATIVADA desde 2026-12-23 (confundia o paciente); a do
+  médico no cadastro continua. Só com "1" o paciente volta a recebê-la.
 - WHATSAPP_META_TEMPLATE_BOAS_VINDAS (opcional): nome do template
   aprovado usado para mandar a mensagem de boas-vindas quando um
   paciente é cadastrado (ver enviar_boas_vindas_whatsapp mais abaixo,
@@ -293,6 +296,13 @@ def enviar_boas_vindas_whatsapp(paciente, aviso_extra=""):
     por causa disso. `texto` aqui é só o rótulo do parâmetro obrigatório
     de enviar_mensagem_whatsapp; nunca chega a ser usado de fato, porque
     texto livre fora da janela de 24h a Meta sempre recusa."""
+    # DESATIVADA PARA O PACIENTE (pedido do Silvan, 2026-12-23): a mensagem
+    # "Salve este número..." chegava logo antes do aviso de agendamento e
+    # confundia o paciente. O trecho do MÉDICO (aviso_extra, passo a passo
+    # de teste) continua sendo enviado. Para religar a do paciente sem mexer
+    # no código: WHATSAPP_BOAS_VINDAS_PACIENTE=1 no ambiente.
+    if not (aviso_extra and aviso_extra.strip()) and os.environ.get("WHATSAPP_BOAS_VINDAS_PACIENTE", "") != "1":
+        return False
     aviso = aviso_extra.strip() if aviso_extra else _AVISO_PADRAO_PACIENTE
     return enviar_mensagem_whatsapp(
         paciente.telefone,
