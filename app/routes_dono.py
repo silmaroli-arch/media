@@ -38,6 +38,55 @@ def dono_required(f):
     return decorado
 
 
+def _pacientes_por_medico(medico_ids, grupo_ids_por_usuario):
+    """Quantos pacientes cada médico tem, em dois números (pedido do Silvan,
+    2026-12-31):
+
+    - "cadastrados": pacientes que o médico enxerga pelo escopo dele, o mesmo
+      de routes_medico._filtro_pacientes_da_empresa - os do(s) grupo(s) de
+      trabalho dele (GrupoPaciente) ou, se a conta é solo, os que ele mesmo
+      cadastrou (Paciente.cadastrado_por_id). Num grupo com vários médicos o
+      número é o mesmo para todos (o cadastro é compartilhado).
+    - "com_agendamento": pacientes distintos com algum agendamento marcado
+      COM este médico (é a lista de quem não tem a permissão de pacientes).
+
+    Conta tudo no banco (GROUP BY); só os médicos com mais de um grupo
+    precisam de uma contagem distinta a mais. Retorna
+    {medico_id: {"cadastrados": n, "com_agendamento": n}}."""
+    if not medico_ids:
+        return {}
+
+    por_grupo = dict(
+        db.session.query(GrupoPaciente.grupo_id, func.count(func.distinct(GrupoPaciente.paciente_id)))
+        .group_by(GrupoPaciente.grupo_id).all()
+    )
+    solo = dict(
+        db.session.query(Paciente.cadastrado_por_id, func.count(Paciente.id))
+        .filter(Paciente.cadastrado_por_id.in_(medico_ids))
+        .group_by(Paciente.cadastrado_por_id).all()
+    )
+    com_agendamento = dict(
+        db.session.query(Agendamento.medico_id, func.count(func.distinct(Agendamento.paciente_id)))
+        .filter(Agendamento.medico_id.in_(medico_ids))
+        .group_by(Agendamento.medico_id).all()
+    )
+
+    resultado = {}
+    for mid in medico_ids:
+        gids = grupo_ids_por_usuario.get(mid) or set()
+        if not gids:
+            cadastrados = solo.get(mid, 0)
+        elif len(gids) == 1:
+            cadastrados = por_grupo.get(next(iter(gids)), 0)
+        else:
+            cadastrados = (
+                db.session.query(func.count(func.distinct(GrupoPaciente.paciente_id)))
+                .filter(GrupoPaciente.grupo_id.in_(gids)).scalar() or 0
+            )
+        resultado[mid] = {"cadastrados": cadastrados, "com_agendamento": com_agendamento.get(mid, 0)}
+    return resultado
+
+
 def _usuarios_com_custo():
     """Monta a lista de todo Usuario da equipe (médico/secretária),
     junto com o(s) grupo(s) de trabalho de cada um (ou nenhum, pra uma
@@ -51,8 +100,14 @@ def _usuarios_com_custo():
     )
 
     nomes_de_grupo_por_usuario = {}
+    grupo_ids_por_usuario = {}
     for gm in GrupoMembro.query.filter(GrupoMembro.ativo.is_(True)).all():
         nomes_de_grupo_por_usuario.setdefault(gm.usuario_id, []).append(gm.grupo.nome)
+        grupo_ids_por_usuario.setdefault(gm.usuario_id, set()).add(gm.grupo_id)
+
+    pacientes_por_usuario = _pacientes_por_medico(
+        [u.id for u in lista_usuarios if u.tipo == "medico"], grupo_ids_por_usuario
+    )
 
     custo_por_usuario = {}
     for c in ChamadaIA.query.filter(ChamadaIA.usuario_id.isnot(None)).all():
@@ -101,6 +156,7 @@ def _usuarios_com_custo():
         linhas.append({
             "usuario": u,
             "grupos": nomes_de_grupo_por_usuario.get(u.id, []),
+            "pacientes": pacientes_por_usuario.get(u.id),
             "custo": custo_por_usuario.get(u.id),
             "pago_mes_atual": pago_mes_atual_por_usuario.get(u.id),
             "meses_sem_pagar": meses_sem_pagar,

@@ -204,6 +204,7 @@
             <th>E-mail</th>
             <th>Tipo</th>
             <th>Grupo(s) de trabalho</th>
+            <th title="Pacientes do médico">Pacientes</th>
             <th>Cadastrado em</th>
           </tr>
         </thead>
@@ -234,10 +235,18 @@
                 <span class="badge bg-secondary">conta solo</span>
               {% endif %}
             </td>
+            <td>
+              {% if l.pacientes %}
+                <span class="fw-semibold" title="Pacientes do grupo de trabalho dele (ou que ele cadastrou, se for conta solo)">{{ l.pacientes.cadastrados }}</span>
+                <span class="text-muted small d-block" title="Pacientes com algum agendamento marcado com este médico">{{ l.pacientes.com_agendamento }} com agendamento</span>
+              {% else %}
+                <span class="text-muted">-</span>
+              {% endif %}
+            </td>
             <td>{{ l.usuario.criado_em|hora_br('%d/%m/%Y') if l.usuario.criado_em else "-" }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="7" class="text-muted text-center">Nenhum usuário cadastrado ainda.</td></tr>
+          <tr><td colspan="8" class="text-muted text-center">Nenhum usuário cadastrado ainda.</td></tr>
           {% endfor %}
         </tbody>
       </table>
